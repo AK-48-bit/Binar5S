@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Paths shared through FileProvider so the diagnostic journal can be handed to another app
+  (mail, messenger) without a cable. The primary location is the app's external files dir;
+  the internal fallback is listed for devices where external storage is unavailable.
+-->
+<paths>
+    <external-files-path
+        name="external_logs"
+        path="logs/" />
+    <files-path
+        name="internal_logs"
+        path="logs/" />
+</paths>

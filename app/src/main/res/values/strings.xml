@@ -1,0 +1,148 @@
+<resources>
+    <string name="app_name">Binar-5S</string>
+
+    <!-- Bottom navigation -->
+    <string name="nav_connect">Связь</string>
+    <string name="nav_panel">Панель</string>
+    <string name="nav_settings">Настройки</string>
+    <string name="nav_log">Обмен</string>
+    <string name="nav_about">Прибор</string>
+    <string name="nav_worklog">Работа</string>
+
+    <!-- Журнал работы (стадии) -->
+    <string name="stagelog_count">Записей: %1$d</string>
+    <string name="stagelog_clear">Очистить</string>
+    <string name="stagelog_empty">Журнал пуст. Записи появятся при смене стадий работы отопителя.</string>
+    <string name="stagelog_col_date">Дата</string>
+    <string name="stagelog_col_time">Время</string>
+    <string name="stagelog_col_stage">Стадия</string>
+    <string name="stagelog_col_duration">Длит.</string>
+    <string name="stagelog_col_liquid">Жидк.</string>
+    <string name="stagelog_col_voltage">Напр.</string>
+    <string name="stagelog_in_progress">идёт</string>
+
+    <!-- Connection screen -->
+    <string name="connect_start_scan">Начать поиск</string>
+    <string name="connect_stop_scan">Остановить поиск</string>
+    <string name="connect_found_devices">Найденные приборы</string>
+    <string name="connect_saved_devices">Ранее подключённые</string>
+    <string name="connect_no_devices">Приборы не найдены</string>
+    <string name="connect_connect">Подключиться</string>
+    <string name="connect_disconnect">Отключиться</string>
+    <string name="connect_protocol_ok">протокол</string>
+    <string name="connect_protocol_unknown">неизвестно</string>
+    <string name="connect_saved_empty">История подключений пуста</string>
+    <string name="connect_reconnect">Переподключиться вручную</string>
+    <string name="connect_last_packet">Последний пакет</string>
+
+    <!-- Panel screen -->
+    <string name="panel_temp_air">Температура воздуха</string>
+    <string name="panel_temp_panel">Температура панели</string>
+    <string name="panel_temp_liquid">Температура жидкости</string>
+    <string name="panel_temp_set">Заданная температура</string>
+    <string name="panel_voltage">Напряжение питания</string>
+    <string name="panel_work_time">Время работы</string>
+    <string name="panel_stage">Стадия</string>
+    <string name="panel_fault">Неисправность</string>
+    <string name="panel_eco">Экономичный режим</string>
+    <string name="panel_warming">Прогрев активен</string>
+    <string name="panel_no_data">Нет данных</string>
+    <string name="panel_stage_raw_warning">Сырые значения stage/mode, требуют калибровки</string>
+
+    <!-- Стадии работы (таблица из приложения производителя) -->
+    <string name="stage_unknown">Состояние не определено</string>
+    <string name="stage_running">Запущено</string>
+    <string name="stage_running_low">Малый</string>
+    <string name="stage_running_medium">Средний</string>
+    <string name="stage_running_high">Максимальный</string>
+    <string name="stage_completion">Завершение</string>
+    <string name="stage_pump">Работа помпы</string>
+    <string name="stage_refill">Подкачка</string>
+    <string name="stage_blocked">Заблокировано</string>
+    <string name="stage_stopped">Остановлено</string>
+    <string name="stage_eco">Экономичный режим</string>
+    <string name="stage_waiting">Ждущий</string>
+    <string name="stage_blowing">Продувка</string>
+    <string name="stage_ignition">Розжиг</string>
+    <string name="stage_heating">Прогрев камеры</string>
+    <string name="stage_ready">Готов к работе</string>
+
+    <!-- Панель: заголовки -->
+    <string name="panel_temperatures">Температуры</string>
+    <string name="panel_diagnostics">Диагностика</string>
+    <string name="panel_diagnostics_show">Показать сырые значения</string>
+    <string name="panel_diagnostics_hide">Скрыть сырые значения</string>
+    <string name="panel_link_ok">связь есть</string>
+    <string name="panel_link_lost">нет связи</string>
+    <string name="panel_stage_raw">Стадия %1$s · режим %2$s</string>
+    <string name="panel_temp_air_shared">Воздух / панель</string>
+    <string name="panel_warming_short">Прогрев: %1$s</string>
+    <string name="panel_fault_code">Код неисправности %1$d</string>
+    <string name="panel_no_faults_short">Неисправностей нет</string>
+    <string name="panel_raw_stage">Стадия (R10)</string>
+    <string name="panel_raw_mode">Режим (R11)</string>
+    <string name="panel_raw_clock">Часы прибора (R4)</string>
+    <string name="panel_raw_baudrate">Скорость порта (R12)</string>
+    <string name="panel_controls_disabled">Управление недоступно: нет связи</string>
+    <string name="panel_read_only_note">Режим только чтение. Команды управления в этой сборке не отправляются.</string>
+
+    <string name="panel_no_faults">Неисправностей нет</string>
+    <string name="panel_fault_no_reference">Расшифровка появится после заполнения справочника кодов</string>
+    <string name="panel_awaiting_confirmation">Ждём подтверждения сопряжения — значения пока не приходят.\n\nВАЖНО: окно подтверждения открывается сразу после подключения и длится всего несколько секунд. Если светодиод на жгуте BLE-адаптера ещё мигает — коротко нажмите кнопку НЕМЕДЛЕННО.\n\nЕсли светодиод уже не мигает, нажмите «Отключиться», затем снова «Подключиться» и жмите кнопку сразу, как только он замигает.</string>
+    <string name="panel_awaiting_confirmation_short">нажмите кнопку на BLE-адаптере</string>
+
+    <!-- Settings screen -->
+    <string name="settings_read">Прочитать из прибора</string>
+    <string name="settings_sweep">Перебрать параметры</string>
+    <string name="settings_sweep_hint">Опрос всех номеров параметров по порядку (только чтение). Прибору безвредно. Результат попадает в журнал отдельным блоком — по нему видно реальную раскладку настроек.</string>
+    <string name="settings_read_only_note">Просмотр настроек. Запись в прибор в этой сборке не выполняется.</string>
+    <string name="settings_not_read">Настройки не прочитаны</string>
+    <string name="settings_device_mismatch">Тип прибора не Binar-5S — раскладка настроек может отличаться</string>
+
+    <!-- Log screen -->
+    <string name="log_pause">Пауза</string>
+    <string name="log_resume">Продолжить</string>
+    <string name="log_clear">Очистить</string>
+    <string name="log_only_crc">Только ошибки CRC</string>
+    <string name="log_sent">Отправлено</string>
+    <string name="log_received">Принято</string>
+    <string name="log_crc_errors">Ошибок CRC</string>
+    <string name="log_empty">Журнал пуст</string>
+    <string name="log_share">Поделиться</string>
+    <string name="log_export">В Загрузки</string>
+    <string name="log_path">Файл журнала: %1$s</string>
+
+    <!-- About screen -->
+    <string name="about_device_name">Имя прибора</string>
+    <string name="about_device_address">MAC-адрес</string>
+    <string name="about_ble_module">BLE-модуль (сервис)</string>
+    <string name="about_payload">Полезная нагрузка</string>
+    <string name="about_fw_heater">Прошивка отопителя</string>
+    <string name="about_fw_panel">Прошивка панели</string>
+    <string name="about_serial_heater">Серийный номер отопителя</string>
+    <string name="about_serial_adapter">Серийный номер адаптера</string>
+    <string name="about_motohours">Моточасы</string>
+    <string name="about_device_type">Тип прибора</string>
+    <string name="about_confirmed">Binar-5S подтверждён</string>
+    <string name="about_paired">Сопряжение с прибором</string>
+    <string name="paired_yes">выполнено (прибор знает приложение)</string>
+    <string name="paired_no">нет, впервые</string>
+    <string name="pairing_register_note">При первом подключении приложение записывает в прибор 8 байт своего идентификатора (параметры F8/F9). Это единственная запись, которую выполняет приложение: без неё прибор не отдаёт данные и кнопку на адаптере пришлось бы нажимать при каждом подключении. Настройки отопителя не изменяются. Если прибор уже знает приложение, запись не отправляется.</string>
+    <string name="about_yes">да</string>
+    <string name="about_no">нет</string>
+    <string name="about_app_id">Идентификатор приложения (device_ID)</string>
+    <string name="about_app_version">Версия приложения</string>
+    <string name="about_not_connected">Прибор не подключён</string>
+
+    <!-- Permissions -->
+    <string name="perm_title">Требуются разрешения</string>
+    <string name="perm_explain">Для поиска и подключения к отопителю Binar-5S по Bluetooth LE приложению нужны разрешения на Bluetooth. Без них работа невозможна.</string>
+    <string name="perm_request">Запросить разрешения</string>
+    <string name="perm_settings">Открыть настройки приложения</string>
+    <string name="perm_denied">Разрешения не выданы</string>
+
+    <!-- General -->
+    <string name="common_cancel">Отмена</string>
+    <string name="common_ok">ОК</string>
+    <string name="common_device">Прибор</string>
+</resources>
