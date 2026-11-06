@@ -50,16 +50,30 @@ data class StageRecord(
 class StageJournal(
     private val directory: File,
     private val maxRecords: Int = MAX_RECORDS,
+    /**
+     * Second copy on shared storage, so the history can be pulled with `adb pull`.
+     *
+     * Passing it is optional: without it the journal simply has one copy, which is what the tests
+     * do. In the application the primary lives in internal storage, because the shared directory
+     * `/sdcard/Android/data/<id>/` is emptied by system storage cleaners and by uninstalling an
+     * older build — a field run of the exchange journal was lost exactly that way.
+     */
+    private val mirrorDirectory: File? = null,
 ) {
 
     private val lock = Any()
 
     init {
         directory.mkdirs()
+        mirrorDirectory?.mkdirs()
     }
 
     val historyFile: File get() = File(directory, HISTORY_FILE_NAME)
     private val currentFile: File get() = File(directory, CURRENT_FILE_NAME)
+    private val mirrorHistoryFile: File?
+        get() = mirrorDirectory?.let { File(it, HISTORY_FILE_NAME) }
+    private val mirrorCurrentFile: File?
+        get() = mirrorDirectory?.let { File(it, CURRENT_FILE_NAME) }
 
     private val _records = MutableStateFlow<List<StageRecord>>(emptyList())
     /** Completed stays, newest first. */
@@ -133,6 +147,7 @@ class StageJournal(
     fun clear() {
         synchronized(lock) {
             runCatching { historyFile.delete() }
+            mirrorHistoryFile?.let { mirror -> runCatching { mirror.delete() } }
             _records.value = emptyList()
         }
     }
@@ -203,29 +218,46 @@ class StageJournal(
         runCatching {
             historyFile.appendText(record.encode() + "\n")
         }
+        mirrorHistoryFile?.let { mirror ->
+            runCatching {
+                // A missing mirror means it was wiped outside the application: rebuild it from the
+                // authoritative copy rather than letting the pull target start mid-run.
+                if (!mirror.exists()) {
+                    if (historyFile.exists()) historyFile.copyTo(mirror, overwrite = true)
+                } else {
+                    mirror.appendText(record.encode() + "\n")
+                }
+            }
+        }
     }
 
     private fun writeCurrentLocked() {
         val key = stageKey ?: return
         lastFileWriteMs = System.currentTimeMillis()
-        runCatching {
-            currentFile.writeText(
-                listOf(
-                    startedAtMs.toString(),
-                    key.first.toString(),
-                    kindOfNumber(key.first).name,
-                    key.second.toString(),
-                    lastFileWriteMs.toString(),
-                    lastSeenLiquid?.toString().orEmpty(),
-                    lastSeenVoltage?.toString().orEmpty(),
-                    lastSeenFault?.toString().orEmpty(),
-                ).joinToString(SEPARATOR.toString()),
-            )
-        }
+        val text = listOf(
+            startedAtMs.toString(),
+            key.first.toString(),
+            kindOfNumber(key.first).name,
+            key.second.toString(),
+            lastFileWriteMs.toString(),
+            lastSeenLiquid?.toString().orEmpty(),
+            lastSeenVoltage?.toString().orEmpty(),
+            lastSeenFault?.toString().orEmpty(),
+        ).joinToString(SEPARATOR.toString())
+        runCatching { currentFile.writeText(text) }
+        mirrorCurrentFile?.let { mirror -> runCatching { mirror.writeText(text) } }
     }
 
     private fun load() {
         synchronized(lock) {
+            // The previous version kept the only copy in the shared folder. If it survived but the
+            // internal one is missing, adopt it before anything else so the history is not lost
+            // on the very upgrade that was meant to protect it.
+            mirrorHistoryFile?.let { mirror ->
+                if (!historyFile.exists() && mirror.exists()) {
+                    runCatching { mirror.copyTo(historyFile, overwrite = true) }
+                }
+            }
             val loaded = readHistory()
             _records.value = loaded.reversed()
 
@@ -248,9 +280,9 @@ class StageJournal(
         if (parsed.size > maxRecords) {
             // Keep the newest entries and rewrite, so the file cannot grow without bound.
             val kept = parsed.takeLast(maxRecords)
-            runCatching {
-                historyFile.writeText(kept.joinToString("\n", postfix = "\n") { it.encode() })
-            }
+            val text = kept.joinToString("\n", postfix = "\n") { it.encode() }
+            runCatching { historyFile.writeText(text) }
+            mirrorHistoryFile?.let { mirror -> runCatching { mirror.writeText(text) } }
             return kept
         }
         return parsed
@@ -287,11 +319,14 @@ class StageJournal(
         private const val SEPARATOR = '\u001F'
 
         /**
-         * Where the journal lives. Uses the app's own external files directory so the file can be
-         * pulled with adb, falling back to internal storage when that is unavailable.
+         * Primary directory: internal storage, which a system storage cleaner cannot empty.
          */
-        fun directoryFor(context: Context): File =
-            (context.getExternalFilesDir(LOG_DIR_NAME) ?: File(context.filesDir, LOG_DIR_NAME))
+        fun directoryFor(context: Context): File = File(context.filesDir, LOG_DIR_NAME)
+
+        /** Second copy on shared storage, purely so a cable pull works. `null` when unavailable. */
+        fun mirrorDirectoryFor(context: Context): File? =
+            context.getExternalFilesDir(LOG_DIR_NAME)
+                ?.takeIf { it.absolutePath != directoryFor(context).absolutePath }
 
         /** Exposed so the record codec in this file can use the same separator. */
         internal const val SEPARATOR_CHAR = '\u001F'

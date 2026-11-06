@@ -35,8 +35,17 @@ class AppContainer(application: Application) {
 
     val diagnostics = Diagnostics(application)
 
-    /** Continuous log of operating stages, kept across app runs. */
-    val stageJournal = StageJournal(StageJournal.directoryFor(application))
+    /**
+     * Continuous log of operating stages, kept across app runs.
+     *
+     * Internal storage is authoritative and the shared folder gets a mirror, for the same reason
+     * the exchange journal does: the shared folder can be emptied by the system's storage cleaner
+     * without the application doing anything wrong.
+     */
+    val stageJournal = StageJournal(
+        directory = StageJournal.directoryFor(application),
+        mirrorDirectory = StageJournal.mirrorDirectoryFor(application),
+    )
 
     val session = BinarSession(
         context = application,

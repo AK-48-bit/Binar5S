@@ -14,12 +14,30 @@ import java.util.Locale
  * process: every line is flushed to the file system immediately and rotation keeps the most
  * recent history instead of growing without bound.
  *
- * Default location:
- * `/sdcard/Android/data/<applicationId>/files/logs/binar5s.log`
+ * ## Two copies, on purpose
  *
- * No storage permission is required on API 29+. The files can be retrieved with
- * `adb pull /sdcard/Android/data/<applicationId>/files/logs/` or from the log screen, which
- * offers "share" and "copy to Downloads".
+ * A field run was lost once because the only copy lived in
+ * `/sdcard/Android/data/<applicationId>/files/logs/`, which is **not** protected storage: the
+ * system's own storage cleaner (aggressive on EMUI and MIUI) is free to empty it, and so is an
+ * uninstall of an older build. Nothing in the application had to do anything wrong for the file
+ * to disappear.
+ *
+ * So there are now two copies of the same journal:
+ *
+ * | Copy | Where | Why |
+ * |---|---|---|
+ * | primary | `filesDir/logs/` (internal) | private, deleted only by uninstall or "clear data"; this one is authoritative |
+ * | mirror | `getExternalFilesDir("logs")` | reachable with a plain `adb pull`, no root needed |
+ *
+ * Every line goes to both. If the mirror is missing when a line arrives — wiped by a cleaner —
+ * it is rebuilt from the primary copy instead of silently starting over, so a pull still returns
+ * the whole run.
+ *
+ * ## Clearing leaves a trace
+ *
+ * [clear] deletes the journal and then writes a single line saying so. Without it a deleted log
+ * and a log that was never written look exactly the same from the outside, which is what made
+ * "the journal was not saved" impossible to answer.
  */
 class FileLog(
     private val context: Context,
@@ -32,16 +50,36 @@ class FileLog(
 
     private var stream: FileOutputStream? = null
 
-    /** Resolved lazily: touching external storage in `Application.onCreate` would block startup. */
+    /**
+     * Authoritative copy: internal storage, not reachable by a storage cleaner.
+     *
+     * Resolved lazily because touching the file system in `Application.onCreate` would block
+     * startup.
+     */
     val directory: File by lazy {
-        (context.getExternalFilesDir(LOG_DIR_NAME) ?: File(context.filesDir, LOG_DIR_NAME))
-            .also { it.mkdirs() }
+        File(context.filesDir, LOG_DIR_NAME).also { it.mkdirs() }
     }
 
+    /** Second copy on shared storage, so a field run can be pulled without root. */
+    private val mirrorDirectory: File? by lazy {
+        context.getExternalFilesDir(LOG_DIR_NAME)
+            ?.takeIf { it.absolutePath != directory.absolutePath }
+    }
+
+    /** First (oldest) candidate used by [files]; the primary journal currently being written. */
     val currentFile: File
         get() = File(directory, LOG_FILE_NAME)
 
-    /** Existing log files, newest first. */
+    /** The `adb pull`-able copy, or `null` when external storage is unavailable. */
+    val mirrorFile: File?
+        get() = mirrorDirectory?.let { File(it, LOG_FILE_NAME) }
+
+    /**
+     * Existing primary log files, newest first.
+     *
+     * Only the primary copy is listed: the mirror is a convenience for pulling, never a source of
+     * truth, so a half-written mirror must not affect what gets shared or exported.
+     */
     fun files(): List<File> {
         val candidates = buildList {
             add(currentFile)
@@ -62,6 +100,7 @@ class FileLog(
                 val out = openLocked()
                 out.write((line + "\n").toByteArray(Charsets.UTF_8))
                 out.flush()
+                mirrorLocked(line)
             }
         }
     }
@@ -75,6 +114,12 @@ class FileLog(
         appendRaw(SEPARATOR)
     }
 
+    /**
+     * Deletes both copies, then leaves a single line stating that it happened.
+     *
+     * The marker is the point: a journal that vanished on its own and a journal that the user
+     * deleted must be distinguishable after the fact.
+     */
     fun clear() {
         synchronized(lock) {
             runCatching { stream?.close() }
@@ -82,6 +127,10 @@ class FileLog(
             files().forEach { runCatching { it.delete() } }
             // Rotation leftovers may be empty but still present.
             File(directory, "$LOG_FILE_NAME.${maxFiles - 1}").delete()
+            mirrorDirectory?.let { dir ->
+                runCatching { File(dir, LOG_FILE_NAME).delete() }
+            }
+            appendRaw("${timestamp()} [LOG] journal cleared by the user")
         }
     }
 
@@ -100,6 +149,26 @@ class FileLog(
         return opened
     }
 
+    /**
+     * Mirrors [line] to shared storage, best effort.
+     *
+     * A missing mirror file means it was removed outside the application: the whole primary
+     * journal — including [line], which was just flushed — is copied back, so the pull target is
+     * never a truncated journal that starts in the middle of a run.
+     */
+    private fun mirrorLocked(line: String) {
+        val dir = mirrorDirectory ?: return
+        runCatching {
+            val file = File(dir, LOG_FILE_NAME)
+            if (!file.exists()) {
+                dir.mkdirs()
+                if (currentFile.exists()) currentFile.copyTo(file, overwrite = true)
+                return@runCatching
+            }
+            file.appendText(line + "\n", Charsets.UTF_8)
+        }
+    }
+
     private fun rotateIfNeededLocked() {
         if (!currentFile.exists()) return
         if (currentFile.length() < maxFileSizeBytes) return
@@ -114,6 +183,10 @@ class FileLog(
             if (from.exists()) from.renameTo(File(directory, "$LOG_FILE_NAME.${i + 1}"))
         }
         currentFile.renameTo(File(directory, "$LOG_FILE_NAME.1"))
+
+        // The mirror is a flat copy, so it is rebuilt from the fresh primary on the next line
+        // rather than trying to keep a second rotation in step.
+        mirrorDirectory?.let { dir -> runCatching { File(dir, LOG_FILE_NAME).delete() } }
     }
 
     private fun timestamp(): String = LocalDateTime.now().format(formatter)

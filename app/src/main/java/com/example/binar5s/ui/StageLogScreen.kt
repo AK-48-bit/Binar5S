@@ -10,14 +10,18 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -51,11 +55,38 @@ import java.util.Locale
 fun StageLogScreen(session: BinarSession) {
     val records by session.stageJournal.records.collectAsState()
     val current by session.stageJournal.current.collectAsState()
+    // Clearing is irreversible, so it goes through the same confirmation as the exchange journal:
+    // a stray tap must not cost a test run.
+    var confirmClear by remember { mutableStateOf(false) }
+
     StageLogContent(
         records = records,
         current = current,
-        onClear = { session.stageJournal.clear() },
+        onClear = { confirmClear = true },
     )
+
+    if (confirmClear) {
+        AlertDialog(
+            onDismissRequest = { confirmClear = false },
+            title = { Text(stringResource(R.string.stagelog_clear_confirm_title)) },
+            text = { Text(stringResource(R.string.stagelog_clear_confirm_text)) },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        confirmClear = false
+                        session.stageJournal.clear()
+                    },
+                ) {
+                    Text(stringResource(R.string.stagelog_clear))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmClear = false }) {
+                    Text(stringResource(R.string.common_cancel))
+                }
+            },
+        )
+    }
 }
 
 /** Stateless body, so the table can be previewed and reasoned about without a session. */
@@ -67,6 +98,7 @@ fun StageLogContent(
 ) {
     // Two-digit year and no units in the cells: the column headers already say what each column
     // is, and every character saved keeps the six columns readable on a phone.
+    // (`onClear` only asks for confirmation; the dialog belongs to the stateful caller.)
     val dateFormat = remember { SimpleDateFormat("dd.MM.yy", Locale.getDefault()) }
     val timeFormat = remember { SimpleDateFormat("HH:mm:ss", Locale.getDefault()) }
 

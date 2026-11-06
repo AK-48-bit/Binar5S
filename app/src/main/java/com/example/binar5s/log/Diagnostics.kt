@@ -25,7 +25,16 @@ class Diagnostics(private val context: Context) {
 
     private val fileLog = FileLog(context)
 
+    /** Authoritative journal: internal storage, out of reach of the system storage cleaner. */
     val currentFile: File get() = fileLog.currentFile
+
+    /**
+     * The same journal on shared storage, so it can be pulled without root (`adb pull`).
+     *
+     * `null` when external storage is unavailable; the primary copy is unaffected by that and the
+     * journal keeps working.
+     */
+    val mirrorFile: File? get() = fileLog.mirrorFile
 
     fun files(): List<File> = fileLog.files()
 
