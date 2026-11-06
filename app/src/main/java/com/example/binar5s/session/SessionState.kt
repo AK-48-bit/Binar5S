@@ -1,5 +1,6 @@
 package com.example.binar5s.session
 
+import com.example.binar5s.protocol.ControlCommand
 import com.example.binar5s.protocol.DeviceState
 import com.example.binar5s.protocol.SerialNumbers
 import com.example.binar5s.protocol.SetupData
@@ -25,6 +26,59 @@ enum class SessionPhase {
     val isHandshake: Boolean
         get() = this == HANDSHAKE_HELLO || this == HANDSHAKE_VERSION ||
             this == HANDSHAKE_KEY || this == HANDSHAKE_SERIAL
+}
+
+/** Where a control command stands. */
+enum class CommandStatus {
+    /** Handed to the write queue; the answer to the next poll decides what happens next. */
+    QUEUED,
+
+    /** The stage or the mode moved after the command: the heater acted on it. */
+    TOOK_EFFECT,
+
+    /** The effect window passed with the stage unchanged. */
+    NO_EFFECT,
+}
+
+/**
+ * Verdict on one control command.
+ *
+ * There is no acknowledgement frame for a command: the heater simply keeps reporting its stage.
+ * So the only honest test of whether a command worked is whether the stage (or the mode, which
+ * carries the power level) moved afterwards — exactly what [status] records, together with the
+ * values on both sides of the change.
+ */
+data class CommandOutcome(
+    val command: ControlCommand,
+    val status: CommandStatus,
+    /** Wall clock time the frame was handed to the transport. */
+    val sentAtMs: Long = 0L,
+    val stageBefore: Int? = null,
+    val stageAfter: Int? = null,
+    val modeBefore: Int? = null,
+    val modeAfter: Int? = null,
+    /** Latency from sending to the first frame showing the new stage. */
+    val elapsedMs: Long = 0L,
+)
+
+/**
+ * True when the heater moved on: either the stage or the mode (which carries the power level)
+ * differs from what was recorded when the command was sent.
+ *
+ * Pure and top-level so it can be tested without a session or a device: this comparison is the
+ * entire basis for claiming that a button worked, so it must not be guessed at inside the UI.
+ * A `null` on either side means "never reported" and can never count as a change — otherwise the
+ * first frame after connecting would look like the command had done something.
+ */
+fun commandMovedTheHeater(
+    stageBefore: Int?,
+    stageAfter: Int?,
+    modeBefore: Int?,
+    modeAfter: Int?,
+): Boolean {
+    if (stageAfter == null || modeAfter == null) return false
+    if (stageBefore == null && modeBefore == null) return false
+    return stageBefore != stageAfter || modeBefore != modeAfter
 }
 
 /** Everything the UI needs to render. Immutable. */
@@ -61,6 +115,13 @@ data class SessionUiState(
     val sweepProgress: String? = null,
     /** True while the sweep is still sending frames; gates the button independently of the text. */
     val sweepRunning: Boolean = false,
+    /**
+     * What became of the last control command, or `null` while none has been sent.
+     *
+     * The heater sends no acknowledgement for a command, so this verdict is derived from the
+     * stage and mode that follow it — see [CommandOutcome].
+     */
+    val commandOutcome: CommandOutcome? = null,
     /** Wall clock time of the last accepted state update. */
     val lastStatusWallClockMs: Long = 0L,
     /**

@@ -183,7 +183,78 @@ object FrameCodec {
     }
 }
 
-/** Frame builders. Read-only: this build never issues write / command frames. */
+/**
+ * Control command numbers, i.e. slots with `typeParam` = C written with the setter flag.
+ *
+ * Recovered from the vendor application (`com.ddinform.advers.bluetooth.Terminal`): every
+ * `setCommand…()` method there builds the same frame — `[0] = 1`, a single setter slot with
+ * `typeParam = C`, the number below as `numParam` and a zero value:
+ *
+ * ```
+ * setCommandStart()       -> 01 84 01 00 00 00 00 … CRC 09
+ * setCommandVentilation() -> 01 84 02 00 00 00 00 …
+ * setCommandPump()        -> 01 84 03 00 00 00 00 …
+ * setCommandStop()        -> 01 84 04 00 00 00 00 …
+ * setCommandBoot()        -> 01 84 06 00 00 00 00 …
+ * setCommandWriteSetup()  -> 01 84 07 00 00 00 00 … CRC 74
+ * setCommandEraseStory()  -> 01 84 08 00 00 00 00 …
+ * setCommandEraseGraph()  -> 01 84 09 00 00 00 00 …
+ * ```
+ *
+ * The second and the last lines are confirmed by the reference frames recorded from the link
+ * and pinned down in the tests.
+ *
+ * This object is a **map of the protocol**, not a menu: the application sends only the numbers
+ * listed in [ControlCommand] below. Keeping the rest documented is deliberate — it saves
+ * rediscovering them — but nothing outside that enum can reach the wire.
+ */
+@Suppress("unused")
+object CommandParam {
+    const val START = 1
+
+    /**
+     * Blow-out without ignition.
+     *
+     * The method exists in the vendor application, but its own interface has no such button, and
+     * the user of this heater does not need one: blow-out is something the heater runs by itself
+     * as part of start-up and shutdown, not a thing to be triggered from a phone. Not exposed.
+     */
+    const val VENTILATION = 2
+
+    const val PUMP = 3
+    const val STOP = 4
+
+    /** Reboots the heater into the firmware loader. Never sent by this application. */
+    const val BOOTLOADER = 6
+
+    /** Writes the setup block back; the payload layout is not verified, so it is not exposed. */
+    const val WRITE_SETUP = 7
+    const val ERASE_STORY = 8
+    const val ERASE_GRAPH = 9
+}
+
+/**
+ * The commands the application is allowed to send.
+ *
+ * Three, and that is the whole list. Everything that changes the heater's persistent configuration
+ * or restarts it (bootloader, setup write, history erase) is left out until the payload is
+ * verified on the bench: a wrong byte there is not recoverable from the phone.
+ *
+ * C2 (`VENTILATION`) is left out too, for a different reason: it is a heater-internal step, not a
+ * user action. The vendor application has the method but no button for it.
+ */
+enum class ControlCommand(val numParam: Int) {
+    /** Ignition and heating at the stored setpoint. */
+    START(CommandParam.START),
+
+    /** Normal stop: the heater runs its cool-down and shuts down. */
+    STOP(CommandParam.STOP),
+
+    /** Runs the fuel pump / priming. */
+    PUMP(CommandParam.PUMP),
+}
+
+/** Frame builders. Reads, the pairing registration write and the three control commands. */
 object Commands {
 
     /** Read commands issued to the device. */
@@ -231,6 +302,18 @@ object Commands {
             ),
         )
     }
+
+    /**
+     * Control command frame: one setter slot of type C, `numParam` = the command, value zero.
+     *
+     * This is the only frame family that makes the heater *do* something. It is still sent
+     * through the same single write queue as everything else, so it never overlaps with a poll
+     * frame in flight.
+     */
+    fun setCommand(command: ControlCommand): ByteArray = FrameCodec.buildFrame(
+        FrameType.REQUEST,
+        listOf(Slot.write(ParamType.C, command.numParam, 0)),
+    )
 
     fun getSerialNumberHeater(): ByteArray = FrameCodec.buildFrame(
         FrameType.REQUEST,
@@ -360,7 +443,8 @@ object Commands {
     private fun describeRequest(frame: ParsedFrame): String {
         val slots = frame.readableSlots()
         if (slots.isEmpty()) return "req (no slots)"
-        // Make a write unmistakable in the journal: this application writes only when registering.
+        // Make a write unmistakable in the journal: this application writes only when registering
+        // a pairing or when the user presses one of the control buttons.
         val prefix = if (slots.any { it.isSetter }) "WRITE" else "req"
         return slots.joinToString(prefix = "$prefix ", separator = " ") { slot ->
             typeLetter(slot.typeParam) + slot.numParam + '/' +

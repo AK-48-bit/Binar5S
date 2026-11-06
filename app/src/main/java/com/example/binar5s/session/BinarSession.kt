@@ -10,6 +10,7 @@ import com.example.binar5s.ble.TransportEvent
 import com.example.binar5s.log.Diagnostics
 import com.example.binar5s.log.StageJournal
 import com.example.binar5s.protocol.Commands
+import com.example.binar5s.protocol.ControlCommand
 import com.example.binar5s.protocol.DeviceState
 import com.example.binar5s.protocol.FlashParam
 import com.example.binar5s.protocol.FrameCodec
@@ -23,6 +24,7 @@ import com.example.binar5s.protocol.SetupData
 import com.example.binar5s.protocol.SweepResult
 import com.example.binar5s.protocol.VersionAccumulator
 import com.example.binar5s.protocol.VersionInfo
+import com.example.binar5s.protocol.commandName
 import com.example.binar5s.protocol.pairingVerdict
 import com.example.binar5s.protocol.readableSlots
 import com.example.binar5s.protocol.setterEcho
@@ -142,6 +144,35 @@ class BinarSession(
     private var isSweeping = false
     private var sweepFlash = SweepResult()
     private var sweepRam = SweepResult()
+
+    // ---- control commands ------------------------------------------------
+
+    /**
+     * Control frames waiting for the write queue.
+     *
+     * Deliberately tiny: a command is a one-shot user action, not a stream. If the user taps
+     * twice faster than the 100 ms loop can write, the second tap is dropped rather than queued
+     * up behind the first — replaying a stale START a second later would be worse than ignoring
+     * it. Commands take precedence over the parameter sweep, but never over a frame in flight.
+     */
+    private val commandQueue = ArrayDeque<ControlCommand>()
+
+    /**
+     * The command that was sent and what the heater looked like at that moment.
+     *
+     * A command has no acknowledgement of its own, so the only honest proof that it was accepted
+     * is the stage and mode moving afterwards. Recording the "before" values at send time turns a
+     * field log into a verdict: either `took effect after N ms: stage 1->2` or
+     * `no stage change within 15 s`.
+     */
+    private class CommandWatch(
+        val command: ControlCommand,
+        val startedAtMs: Long,
+        val stageBefore: Int?,
+        val modeBefore: Int?,
+    )
+
+    private var commandWatch: CommandWatch? = null
 
     /** Position in the rotating poll sequence. */
     private var pollIndex = 0
@@ -263,6 +294,8 @@ class BinarSession(
         reconnectJob?.cancel()
         reconnectJob = null
         cancelSweep()
+        commandQueue.clear()
+        commandWatch = null
         stageJournal.onLinkDown(System.currentTimeMillis())
         // The user asked to stop; do not silently reconnect on the next launch either.
         prefs.forgetAutoConnect()
@@ -297,6 +330,149 @@ class BinarSession(
 
     /** device_ID as hex; the UI masks it before showing it. */
     fun deviceIdHex(): String = prefs.deviceIdHex()
+
+    /**
+     * Queues a control command (start / stop / pump).
+     *
+     * Refused unless the link is up, fresh data is arriving and the heater has acknowledged the
+     * pairing: while it withholds values it rejects writes as well, so sending anyway would only
+     * fill the journal with refusals. Returns `true` when the frame was accepted for sending.
+     */
+    fun sendCommand(command: ControlCommand): Boolean {
+        val ui = _ui.value
+        if (!ui.controlsEnabled) {
+            diagnostics.event(
+                "CONTROL",
+                "${command.name} refused: phase=${ui.phase} linkLost=${ui.linkLost} " +
+                    "awaitingConfirmation=${ui.awaitingConfirmation}",
+            )
+            return false
+        }
+        if (commandQueue.isNotEmpty()) {
+            diagnostics.event("CONTROL", "${command.name} ignored: previous command still queued")
+            return false
+        }
+        commandQueue.addLast(command)
+        diagnostics.event("CONTROL", "${command.name} queued (C${command.numParam})")
+        _ui.update { it.copy(commandOutcome = CommandOutcome(command, CommandStatus.QUEUED)) }
+        return true
+    }
+
+    /**
+     * Sends the queued command and starts watching for its effect.
+     *
+     * The "before" stage and mode go into the journal at this instant, *not* at the instant of the
+     * tap: between the two the poll may well have delivered a fresh reading, and a stale "before"
+     * would make the verdict below lie.
+     */
+    private fun sendQueuedCommand() {
+        val command = commandQueue.removeFirst()
+        val state = _ui.value.state
+        commandWatch = CommandWatch(
+            command = command,
+            startedAtMs = SystemClock.elapsedRealtime(),
+            stageBefore = state.stage,
+            modeBefore = state.mode,
+        )
+        _ui.update {
+            it.copy(
+                commandOutcome = CommandOutcome(
+                    command = command,
+                    status = CommandStatus.QUEUED,
+                    sentAtMs = System.currentTimeMillis(),
+                    stageBefore = state.stage,
+                    modeBefore = state.mode,
+                ),
+            )
+        }
+        diagnostics.event(
+            "CONTROL",
+            "${command.name} sent as C${command.numParam}; before: stage=${state.stage} " +
+                "mode=${state.mode} U=${state.voltage}V",
+        )
+        transmit(Commands.setCommand(command))
+    }
+
+    /**
+     * Looks for the heater moving on after a command, which is the only acknowledgement it gives.
+     *
+     * Called on every accepted frame: the answer to the next poll is normally the first place the
+     * stage changes, so the verdict lands within a few hundred milliseconds of the reaction.
+     */
+    private fun checkCommandEffect() {
+        val watch = commandWatch ?: return
+        val state = _ui.value.state
+        if (!commandMovedTheHeater(watch.stageBefore, state.stage, watch.modeBefore, state.mode)) {
+            return
+        }
+        val stage = state.stage ?: return
+
+        val elapsed = SystemClock.elapsedRealtime() - watch.startedAtMs
+        diagnostics.event(
+            "CONTROL",
+            "${watch.command.name} TOOK EFFECT after $elapsed ms: " +
+                "stage ${watch.stageBefore} -> $stage, mode ${watch.modeBefore} -> ${state.mode}",
+        )
+        _ui.update {
+            it.copy(
+                commandOutcome = CommandOutcome(
+                    command = watch.command,
+                    status = CommandStatus.TOOK_EFFECT,
+                    sentAtMs = it.commandOutcome?.sentAtMs ?: 0L,
+                    stageBefore = watch.stageBefore,
+                    stageAfter = stage,
+                    modeBefore = watch.modeBefore,
+                    modeAfter = state.mode,
+                    elapsedMs = elapsed,
+                ),
+            )
+        }
+        commandWatch = null
+    }
+
+    /** Reports the command as unanswered once the effect window has passed with no change. */
+    private fun checkCommandTimeout() {
+        val watch = commandWatch ?: return
+        val elapsed = SystemClock.elapsedRealtime() - watch.startedAtMs
+        if (elapsed < COMMAND_EFFECT_WINDOW_MS) return
+        diagnostics.event(
+            "CONTROL",
+            "${watch.command.name}: NO stage/mode change within $elapsed ms " +
+                "(still stage=${watch.stageBefore} mode=${watch.modeBefore})",
+        )
+        _ui.update { ui ->
+            val outcome = ui.commandOutcome ?: return@update ui
+            ui.copy(
+                commandOutcome = outcome.copy(
+                    status = CommandStatus.NO_EFFECT,
+                    stageAfter = ui.state.stage,
+                    modeAfter = ui.state.mode,
+                    elapsedMs = elapsed,
+                ),
+            )
+        }
+        commandWatch = null
+    }
+
+    /**
+     * Records an echo of a command slot, if the heater produces one.
+     *
+     * The registration write is echoed with the setter flag (`0x91` = accepted, `0xD1` = refused),
+     * and commands are written the same way, so an echo here is the strongest possible evidence
+     * that the frame was received. Whether the heater actually emits it is unknown — that is
+     * exactly what this line is meant to establish.
+     */
+    private fun logCommandEcho(frame: ParsedFrame) {
+        val echoes = frame.readableSlots().filter {
+            it.typeParam == ParamType.C && it.isSetter
+        }
+        if (echoes.isEmpty()) return
+        val text = echoes.joinToString(separator = ", ") { slot ->
+            val verdict = if (slot.isEmpty || slot.isWait) "REFUSED (E/W)" else "ACCEPTED"
+            "C${slot.numParam} ${commandName(slot.numParam)} $verdict"
+        }
+        diagnostics.event("CONTROL", "echo of our command: $text")
+    }
 
     /**
      * The setup layout was never observed from the hardware, so this only sends the
@@ -473,9 +649,11 @@ class BinarSession(
         }
 
         watchForAuthorisation(parsed)
+        logCommandEcho(parsed)
         applyRamSlots(parsed)
         applyFlashSlots(parsed)
         recordSweepSlots(parsed)
+        checkCommandEffect()
 
         if (_ui.value.phase.isHandshake) {
             matchHandshakeFrame(parsed)
@@ -884,7 +1062,11 @@ class BinarSession(
                 SessionPhase.ONLINE -> {
                     // Never start a frame while the previous one is still being sent.
                     if (transport.isWriteIdle) {
-                        if (sweepQueue.isNotEmpty()) {
+                        if (commandQueue.isNotEmpty()) {
+                            // A control command goes first: it was queued by a tap and the user
+                            // is watching the heater, so it must not wait behind 31 sweep frames.
+                            sendQueuedCommand()
+                        } else if (sweepQueue.isNotEmpty()) {
                             transmit(sweepQueue.removeFirst())
                             sweepFramesSent++
                             _ui.update {
@@ -899,6 +1081,7 @@ class BinarSession(
                         }
                     }
                     checkLink()
+                    checkCommandTimeout()
                     stateLogTick++
                     if (stateLogTick >= STATE_LOG_EVERY_TICKS) {
                         stateLogTick = 0
@@ -1062,6 +1245,8 @@ class BinarSession(
         versionAccumulator = VersionAccumulator()
         serialNumbers = SerialNumbers()
         cancelSweep()
+        commandQueue.clear()
+        commandWatch = null
         _ui.update {
             it.copy(
                 state = DeviceState(),
@@ -1078,6 +1263,7 @@ class BinarSession(
                 fingerprintPresent = false,
                 paired = false,
                 awaitingConfirmation = false,
+                commandOutcome = null,
             )
         }
     }
@@ -1088,6 +1274,14 @@ class BinarSession(
 
         /** No usable value for 5 s means "no link". */
         const val LINK_TIMEOUT_MS = 5_000L
+
+        /**
+         * How long a control command gets to show an effect before the journal calls it unanswered.
+         *
+         * Generous on purpose: STOP has to run the cool-down before the stage moves, and the
+         * report must not call a slow but healthy reaction a failure.
+         */
+        private const val COMMAND_EFFECT_WINDOW_MS = 15_000L
 
         /** At most 15 reconnect attempts, 1 s apart. */
         const val MAX_RECONNECT_ATTEMPTS = 15

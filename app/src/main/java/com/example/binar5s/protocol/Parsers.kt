@@ -488,9 +488,22 @@ fun paramName(typeParam: Int, numParam: Int): String = when (typeParam) {
     }
 
     ParamType.A -> "A$numParam"
-    ParamType.C -> "C$numParam"
+    ParamType.C -> commandName(numParam)
     ParamType.G -> "G$numParam"
     else -> "#$numParam"
+}
+
+/** Human readable name of a control command, for the journal only. */
+fun commandName(numParam: Int): String = when (numParam) {
+    CommandParam.START -> "start"
+    CommandParam.VENTILATION -> "ventilation"
+    CommandParam.PUMP -> "pump"
+    CommandParam.STOP -> "stop"
+    CommandParam.BOOTLOADER -> "bootloader"
+    CommandParam.WRITE_SETUP -> "writeSetup"
+    CommandParam.ERASE_STORY -> "eraseStory"
+    CommandParam.ERASE_GRAPH -> "eraseGraph"
+    else -> "C$numParam"
 }
 
 // ---------------------------------------------------------------------------

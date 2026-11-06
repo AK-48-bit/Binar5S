@@ -12,6 +12,8 @@
     <!-- Журнал работы (стадии) -->
     <string name="stagelog_count">Записей: %1$d</string>
     <string name="stagelog_clear">Очистить</string>
+    <string name="stagelog_clear_confirm_title">Удалить журнал работы?</string>
+    <string name="stagelog_clear_confirm_text">Все завершённые стадии будут удалены. Стадия, идущая сейчас, останется и допишется по завершении. Восстановить записи после этого нельзя.</string>
     <string name="stagelog_empty">Журнал пуст. Записи появятся при смене стадий работы отопителя.</string>
     <string name="stagelog_col_date">Дата</string>
     <string name="stagelog_col_time">Время</string>
@@ -84,7 +86,21 @@
     <string name="panel_raw_clock">Часы прибора (R4)</string>
     <string name="panel_raw_baudrate">Скорость порта (R12)</string>
     <string name="panel_controls_disabled">Управление недоступно: нет связи</string>
-    <string name="panel_read_only_note">Режим только чтение. Команды управления в этой сборке не отправляются.</string>
+
+    <!-- Panel: control commands (C1 start / C4 stop / C3 pump / C2 ventilation) -->
+    <string name="panel_control">Управление</string>
+    <string name="control_start">Старт</string>
+    <string name="control_stop">Стоп</string>
+    <string name="control_pump">Насос</string>
+    <string name="control_hint">Команда уходит в отопитель сразу после нажатия. Отдельного ответа на команду прибор не присылает — признак того, что она принята, это смена стадии выше.</string>
+    <string name="control_disabled_awaiting">Команды заблокированы, пока прибор ждёт подтверждения сопряжения.</string>
+    <string name="control_disabled_not_ready">Кнопки станут доступны, когда от прибора пойдут живые данные.</string>
+    <string name="control_outcome_queued">Команда «%1$s» отправлена, ждём реакции прибора…</string>
+    <string name="control_outcome_effect">Команда «%1$s» принята: стадия %2$s, отклик %3$d мс</string>
+    <string name="control_outcome_no_effect">Команда «%1$s» отправлена, но стадия не изменилась (%2$s) за %3$d с — прибор её не применил</string>
+    <string name="control_start_confirm_title">Запустить отопитель?</string>
+    <string name="control_start_confirm_text">Отопитель начнёт розжиг и выйдет на заданную температуру. Проверьте, что рядом нет людей, топливо есть, а впуск и выхлоп не перекрыты.</string>
+    <string name="panel_commands_note">Команды СТАРТ / СТОП / НАСОС — единственные записи, кроме сопряжения. Настройки отопителя не изменяются.</string>
 
     <string name="panel_no_faults">Неисправностей нет</string>
     <string name="panel_fault_no_reference">Расшифровка появится после заполнения справочника кодов</string>
@@ -103,6 +119,8 @@
     <string name="log_pause">Пауза</string>
     <string name="log_resume">Продолжить</string>
     <string name="log_clear">Очистить</string>
+    <string name="log_clear_confirm_title">Удалить журнал?</string>
+    <string name="log_clear_confirm_text">Оба экземпляра журнала будут удалены — и основной, и копия для adb pull. Восстановить прогон после этого нельзя. Если журнал нужен — сначала нажмите «В Загрузки».</string>
     <string name="log_only_crc">Только ошибки CRC</string>
     <string name="log_sent">Отправлено</string>
     <string name="log_received">Принято</string>
@@ -127,7 +145,7 @@
     <string name="about_paired">Сопряжение с прибором</string>
     <string name="paired_yes">выполнено (прибор знает приложение)</string>
     <string name="paired_no">нет, впервые</string>
-    <string name="pairing_register_note">При первом подключении приложение записывает в прибор 8 байт своего идентификатора (параметры F8/F9). Это единственная запись, которую выполняет приложение: без неё прибор не отдаёт данные и кнопку на адаптере пришлось бы нажимать при каждом подключении. Настройки отопителя не изменяются. Если прибор уже знает приложение, запись не отправляется.</string>
+    <string name="pairing_register_note">При первом подключении приложение записывает в прибор 8 байт своего идентификатора (параметры F8/F9). Это одна из двух записей, которые делает приложение (вторая — команды Старт/Стоп/Насос/Продувка с панели): без неё прибор не отдаёт данные и кнопку на адаптере пришлось бы нажимать при каждом подключении. Настройки отопителя не изменяются. Если прибор уже знает приложение, запись не отправляется.</string>
     <string name="about_yes">да</string>
     <string name="about_no">нет</string>
     <string name="about_app_id">Идентификатор приложения (device_ID)</string>
